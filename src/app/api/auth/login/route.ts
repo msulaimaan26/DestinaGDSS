@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { validateUsername, toInternalAuthEmail } from '@/lib/utils/authValidation';
+import { validateUsername, toInternalAuthEmail, toLegacyInternalAuthEmail } from '@/lib/utils/authValidation';
 
 export async function POST(request: Request) {
   try {
@@ -41,10 +41,22 @@ export async function POST(request: Request) {
 
     const internalEmail = toInternalAuthEmail(usernameCheck.normalized);
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    let { data, error } = await supabase.auth.signInWithPassword({
       email: internalEmail,
       password,
     });
+
+    if (error || !data.session || !data.user) {
+      const legacyEmail = toLegacyInternalAuthEmail(usernameCheck.normalized);
+      const legacyAttempt = await supabase.auth.signInWithPassword({
+        email: legacyEmail,
+        password,
+      });
+      if (!legacyAttempt.error && legacyAttempt.data.session && legacyAttempt.data.user) {
+        data = legacyAttempt.data;
+        error = null;
+      }
+    }
 
     if (error || !data.session || !data.user) {
       return NextResponse.json(

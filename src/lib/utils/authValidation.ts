@@ -33,9 +33,14 @@ export function validatePassword(password: string): { valid: boolean; error?: st
 }
 
 /**
- * Generates a deterministic, application-controlled internal alias for Supabase Auth.
+ * Generates a deterministic, application-controlled internal alias for Supabase Auth
+ * using the RFC 2606 reserved example.com domain (valid DNS, never belongs to real users).
  * Users never see or interact with this alias.
  */
 export function toInternalAuthEmail(normalizedUsername: string): string {
+  return `${normalizedUsername}@example.com`;
+}
+
+export function toLegacyInternalAuthEmail(normalizedUsername: string): string {
   return `${normalizedUsername}@destinagdss.app`;
 }
