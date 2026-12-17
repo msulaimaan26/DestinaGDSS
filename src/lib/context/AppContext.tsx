@@ -35,8 +35,8 @@ interface AppContextType {
   error: string | null;
   isSupabaseConnected: boolean;
   setCurrentUser: (user: User | null) => void;
-  login: (email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
-  register: (name: string, email: string, password?: string) => Promise<{ success: boolean; message?: string; requiresEmailConfirmation?: boolean }>;
+  login: (username: string, password?: string) => Promise<{ success: boolean; message?: string }>;
+  register: (name: string, username: string, password?: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   updateProfile: (updates: { name: string; avatar?: string }) => Promise<{ success: boolean; message?: string }>;
   createTrip: (tripData: {
@@ -126,7 +126,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else {
           const fallbackUser: User = {
             id: session.user.id,
-            name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'User',
+            name: session.user.user_metadata?.name || session.user.user_metadata?.username || 'User',
+            username: session.user.user_metadata?.username,
             email: session.user.email || '',
             role: 'user',
             avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
@@ -146,7 +147,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const profile = await fetchUserProfile(session.user.id);
         const resolvedUser: User = profile || {
           id: session.user.id,
-          name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'User',
+          name: session.user.user_metadata?.name || session.user.user_metadata?.username || 'User',
+          username: session.user.user_metadata?.username,
           email: session.user.email || '',
           role: 'user',
           avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
@@ -183,119 +185,94 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // AUTHENTICATION METHODS
 
   const login = async (
-    email: string,
+    username: string,
     password?: string
   ): Promise<{ success: boolean; message?: string }> => {
     if (isSupabaseConnected) {
-      if (!password) {
-        return { success: false, message: 'Password is required to sign in.' };
+      if (!username.trim() || !password) {
+        return { success: false, message: 'Invalid username or password.' };
       }
 
-      const { data, error: authErr } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.trim(), password }),
       });
 
-      if (authErr) {
-        return { success: false, message: authErr.message };
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !result?.session) {
+        return { success: false, message: result?.message || 'Invalid username or password.' };
       }
 
-      if (data.user) {
-        const profile = await fetchUserProfile(data.user.id);
-        const resolvedUser: User = profile || {
-          id: data.user.id,
-          name: data.user.user_metadata?.name || data.user.email?.split('@')[0] || 'User',
-          email: data.user.email || email,
-          role: 'user',
-          avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
-        };
-        setCurrentUser(resolvedUser);
-        return { success: true };
+      const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token,
+      });
+
+      if (sessionErr || !sessionData.user) {
+        return { success: false, message: sessionErr?.message || 'Unable to establish session.' };
       }
 
-      return { success: false, message: 'Unable to sign in.' };
-    }
-
-    const existing = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (existing) {
-      setCurrentUser(existing);
+      const profile = await fetchUserProfile(sessionData.user.id);
+      const resolvedUser: User = profile || {
+        id: sessionData.user.id,
+        name: sessionData.user.user_metadata?.name || result.user?.username || 'User',
+        username: result.user?.username || sessionData.user.user_metadata?.username,
+        email: sessionData.user.email || '',
+        role: 'user',
+        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
+      };
+      setCurrentUser(resolvedUser);
       return { success: true };
     }
 
-    return { success: false, message: 'Supabase is not configured. Add .env.local to authenticate real accounts.' };
+    return { success: false, message: 'Supabase is not configured. Add .env.local to authenticate.' };
   };
 
   const register = async (
     name: string,
-    email: string,
+    username: string,
     password?: string
-  ): Promise<{ success: boolean; message?: string; requiresEmailConfirmation?: boolean }> => {
+  ): Promise<{ success: boolean; message?: string }> => {
     if (isSupabaseConnected) {
       if (!password || password.length < 6) {
         return { success: false, message: 'Password must be at least 6 characters long.' };
       }
 
-      const { data, error: authErr } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: { name: name.trim() },
-          emailRedirectTo: `${window.location.origin}/auth/login`,
-        },
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), username: username.trim(), password }),
       });
 
-      if (authErr) {
-        return { success: false, message: authErr.message };
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !result?.session) {
+        return { success: false, message: result?.message || 'Registration failed. Please try again.' };
       }
 
-      if (data.user) {
-        // Supabase returns identities: [] with HTTP 200 when email confirmation is enabled
-        // and an account with this email already exists (anti-enumeration response).
-        if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-          return {
-            success: false,
-            message: 'An account with this email already exists. Please sign in instead.',
-          };
-        }
+      const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token,
+      });
 
-        if (data.session) {
-          const profile = await fetchUserProfile(data.user.id);
-          const resolvedUser: User = profile || {
-            id: data.user.id,
-            name: name.trim() || data.user.email?.split('@')[0] || 'User',
-            email: data.user.email || email.trim(),
-            role: 'user',
-            avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
-          };
-          setCurrentUser(resolvedUser);
-          return {
-            success: true,
-            requiresEmailConfirmation: false,
-            message: 'Registration successful!',
-          };
-        }
-
-        return {
-          success: true,
-          requiresEmailConfirmation: true,
-          message: 'Please check your email to confirm registration.',
-        };
+      if (sessionErr || !sessionData.user) {
+        return { success: false, message: sessionErr?.message || 'Account created, but session could not be started.' };
       }
 
-      return { success: false, message: 'Registration could not be completed.' };
+      const profile = await fetchUserProfile(sessionData.user.id);
+      const resolvedUser: User = profile || {
+        id: sessionData.user.id,
+        name: name.trim(),
+        username: result.user?.username || username.trim().toLowerCase(),
+        email: sessionData.user.email || '',
+        role: 'user',
+        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
+      };
+      setCurrentUser(resolvedUser);
+      return { success: true, message: 'Registration successful!' };
     }
 
-    const newUser: User = {
-      id: `user-${Date.now()}`,
-      name,
-      email,
-      role: 'user',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
-    };
-
-    setUsers(prev => [...prev, newUser]);
-    setCurrentUser(newUser);
-    return { success: true };
+    return { success: false, message: 'Supabase is not configured. Add .env.local to register.' };
   };
 
   const logout = async () => {

@@ -119,7 +119,9 @@ export default function Navbar() {
                     >
                       <div className="px-3 py-2 border-b border-slate-100">
                         <p className="text-xs font-bold text-slate-900 truncate">{currentUser.name}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{currentUser.email}</p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {currentUser.username ? `@${currentUser.username}` : currentUser.email}
+                        </p>
                         <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-teal-50 text-teal-700">
                           {currentUser.role === 'admin' ? 'Administrator' : 'Member'}
                         </span>

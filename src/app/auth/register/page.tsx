@@ -4,40 +4,52 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/lib/context/AppContext';
-import { BrainCircuit, Mail, User, Lock, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { validateUsername, validatePassword } from '@/lib/utils/authValidation';
+import { BrainCircuit, AtSign, User, Lock, ArrowRight, AlertCircle } from 'lucide-react';
 
 export default function RegisterPage() {
   const router = useRouter();
   const { register } = useApp();
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !password) return;
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2) {
+      setErrorMessage('Please enter your full name (at least 2 characters).');
+      return;
+    }
 
-    if (password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters long.');
+    const usernameCheck = validateUsername(username);
+    if (!usernameCheck.valid) {
+      setErrorMessage(usernameCheck.error || 'Please enter a valid username.');
+      return;
+    }
+
+    const passwordCheck = validatePassword(password);
+    if (!passwordCheck.valid) {
+      setErrorMessage(passwordCheck.error || 'Password must be at least 6 characters long.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMessage('Passwords do not match.');
       return;
     }
 
     setSubmitting(true);
     setErrorMessage(null);
-    setSuccessNotice(null);
 
-    const res = await register(name, email, password);
+    const res = await register(trimmedName, usernameCheck.normalized, password);
     setSubmitting(false);
 
     if (res.success) {
-      if (res.requiresEmailConfirmation) {
-        setSuccessNotice(res.message || 'Please check your email to confirm registration.');
-      } else {
-        router.push('/dashboard');
-      }
+      router.push('/dashboard');
     } else {
       setErrorMessage(res.message || 'Registration failed. Please try again.');
     }
@@ -46,7 +58,7 @@ export default function RegisterPage() {
   return (
     <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
       <div className="max-w-md w-full space-y-8 bg-white p-8 rounded-2xl border border-slate-200 shadow-md">
-        
+
         <div className="text-center space-y-2">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-50 text-teal-600 border border-teal-200">
             <BrainCircuit className="w-7 h-7" />
@@ -64,13 +76,6 @@ export default function RegisterPage() {
           </div>
         )}
 
-        {successNotice && (
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-600" />
-            <span>{successNotice}</span>
-          </div>
-        )}
-
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
@@ -81,25 +86,30 @@ export default function RegisterPage() {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Alex Rivera"
+                placeholder="e.g. Aarav Sharma"
                 className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Username</label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <AtSign className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
               <input
-                type="email"
+                type="text"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@university.edu"
+                autoCapitalize="none"
+                autoCorrect="off"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="e.g. aarav_24"
                 className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
               />
             </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              3–24 characters: lowercase letters, numbers, and underscores only.
+            </p>
           </div>
 
           <div>
@@ -117,6 +127,21 @@ export default function RegisterPage() {
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter your password"
+                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+              />
+            </div>
+          </div>
+
           <p className="text-[11px] text-slate-400">
             Account role defaults to <span className="font-semibold text-slate-600">Trip Member / Student</span>. Administrator privileges are granted by system administrators.
           </p>
@@ -126,7 +151,7 @@ export default function RegisterPage() {
             disabled={submitting}
             className="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-md shadow-teal-600/20 transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
           >
-            <span>{submitting ? 'Registering...' : 'Complete Registration'}</span>
+            <span>{submitting ? 'Creating Account...' : 'Complete Registration'}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>

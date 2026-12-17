@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/lib/context/AppContext';
-import { UserCircle2, Mail, ShieldCheck, CheckCircle2, AlertCircle, Save, ArrowLeft } from 'lucide-react';
+import { UserCircle2, AtSign, ShieldCheck, CheckCircle2, AlertCircle, Save, ArrowLeft } from 'lucide-react';
 
 export default function ProfilePage() {
   const { currentUser, isLoading, updateProfile } = useApp();
@@ -75,8 +75,8 @@ export default function ProfilePage() {
           <div>
             <h1 className="text-xl font-extrabold text-slate-900">{currentUser.name}</h1>
             <p className="text-xs text-slate-500 flex items-center space-x-1.5 mt-0.5">
-              <Mail className="w-3.5 h-3.5 text-slate-400" />
-              <span>{currentUser.email}</span>
+              <AtSign className="w-3.5 h-3.5 text-slate-400" />
+              <span>{currentUser.username ? `@${currentUser.username}` : currentUser.email}</span>
             </p>
             <span className="inline-flex items-center space-x-1 mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-teal-50 text-teal-700 border border-teal-200">
               <ShieldCheck className="w-3 h-3" />

@@ -159,11 +159,21 @@ export async function deleteDestinationFromDb(id: string): Promise<boolean> {
 export async function fetchUserProfile(userId: string): Promise<User | null> {
   if (!isSupabaseConfigured()) return null;
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select('id, name, email, role, avatar_url')
+    .select('id, name, username, email, role, avatar_url')
     .eq('id', userId)
     .single();
+
+  if (error && error.message?.toLowerCase().includes('username')) {
+    const fallbackRes = await supabase
+      .from('profiles')
+      .select('id, name, email, role, avatar_url')
+      .eq('id', userId)
+      .single();
+    data = fallbackRes.data as any;
+    error = fallbackRes.error;
+  }
 
   if (error || !data) {
     return null;
@@ -172,6 +182,7 @@ export async function fetchUserProfile(userId: string): Promise<User | null> {
   return {
     id: data.id,
     name: data.name,
+    username: (data as any).username || undefined,
     email: data.email,
     role: data.role as 'user' | 'admin',
     avatar: data.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
@@ -184,7 +195,7 @@ export async function updateUserProfileInDb(
 ): Promise<User | null> {
   if (!isSupabaseConfigured()) return null;
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
     .update({
       name: updates.name,
@@ -192,8 +203,23 @@ export async function updateUserProfileInDb(
       updated_at: new Date().toISOString(),
     })
     .eq('id', userId)
-    .select('id, name, email, role, avatar_url')
+    .select('id, name, username, email, role, avatar_url')
     .single();
+
+  if (error && error.message?.toLowerCase().includes('username')) {
+    const fallbackRes = await supabase
+      .from('profiles')
+      .update({
+        name: updates.name,
+        avatar_url: updates.avatarUrl || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId)
+      .select('id, name, email, role, avatar_url')
+      .single();
+    data = fallbackRes.data as any;
+    error = fallbackRes.error;
+  }
 
   if (error || !data) {
     console.error('Error updating profile:', error?.message);
@@ -203,6 +229,7 @@ export async function updateUserProfileInDb(
   return {
     id: data.id,
     name: data.name,
+    username: (data as any).username || undefined,
     email: data.email,
     role: data.role as 'user' | 'admin',
     avatar: data.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
@@ -212,16 +239,26 @@ export async function updateUserProfileInDb(
 export async function fetchAllUsers(): Promise<User[]> {
   if (!isSupabaseConfigured()) return [];
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select('id, name, email, role, avatar_url')
+    .select('id, name, username, email, role, avatar_url')
     .order('name', { ascending: true });
+
+  if (error && error.message?.toLowerCase().includes('username')) {
+    const fallbackRes = await supabase
+      .from('profiles')
+      .select('id, name, email, role, avatar_url')
+      .order('name', { ascending: true });
+    data = fallbackRes.data as any;
+    error = fallbackRes.error;
+  }
 
   if (error || !data) return [];
 
-  return data.map(p => ({
+  return data.map((p: any) => ({
     id: p.id,
     name: p.name,
+    username: p.username || undefined,
     email: p.email,
     role: p.role as 'user' | 'admin',
     avatar: p.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
