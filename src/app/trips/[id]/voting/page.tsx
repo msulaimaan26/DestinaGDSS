@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { formatINR } from '@/lib/utils/currency';
 import { useApp } from '@/lib/context/AppContext';
 import { 
   Vote, 
@@ -117,7 +118,7 @@ export default function TripVotingPage() {
                       {dest.category}
                     </span>
                     <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded text-xs font-bold bg-teal-600 text-white">
-                      ${dest.estimatedBudgetPerPerson}
+                      {formatINR(dest.estimatedBudgetPerPerson)}
                     </span>
                   </div>
 
