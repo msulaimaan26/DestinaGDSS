@@ -58,6 +58,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const projectRef = (() => {
+      try {
+        return new URL(supabaseUrl).hostname.split('.')[0];
+      } catch {
+        return 'invalid-url';
+      }
+    })();
+
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
       auth: {
         persistSession: false,
@@ -80,6 +88,13 @@ export async function POST(request: Request) {
     });
 
     if (createError) {
+      console.error('[api/auth/register] admin.createUser failed:', {
+        projectRef,
+        anonKeyPrefix: supabaseAnonKey.slice(0, 14),
+        serviceKeyPrefix: serviceRoleKey.slice(0, 10),
+        error: createError.message,
+      });
+
       const msg = createError.message.toLowerCase();
       if (
         msg.includes('already been registered') ||
@@ -120,6 +135,11 @@ export async function POST(request: Request) {
     });
 
     if (signInError || !signInData.session || !signInData.user) {
+      console.error('[api/auth/register] signInWithPassword failed:', {
+        projectRef,
+        anonKeyPrefix: supabaseAnonKey.slice(0, 14),
+        error: signInError?.message || 'missing-session',
+      });
       return NextResponse.json(
         {
           success: false,

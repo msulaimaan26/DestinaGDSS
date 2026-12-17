@@ -1,18 +1,18 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { validateUsername, toInternalAuthEmail, toLegacyInternalAuthEmail } from '@/lib/utils/authValidation';
+import {
+  validateUsername,
+  validatePassword,
+  toInternalAuthEmail,
+} from '@/lib/utils/authValidation';
 
 export async function POST(request: Request) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+    const supabaseAnonKey =
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 
-    if (
-      !supabaseUrl ||
-      supabaseUrl.includes('your-project') ||
-      !supabaseAnonKey ||
-      supabaseAnonKey.includes('your-anon-key')
-    ) {
+    if (!supabaseUrl || !supabaseAnonKey) {
       return NextResponse.json(
         { success: false, message: 'Authentication service is not configured.' },
         { status: 500 }
@@ -20,14 +20,27 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json().catch(() => null);
-    const rawUsername = typeof body?.username === 'string' ? body.username : '';
-    const password = typeof body?.password === 'string' ? body.password : '';
 
-    const usernameCheck = validateUsername(rawUsername);
-    if (!usernameCheck.valid || !password) {
+    const usernameCheck = validateUsername(
+      typeof body?.username === 'string' ? body.username : ''
+    );
+
+    if (!usernameCheck.valid) {
       return NextResponse.json(
-        { success: false, message: 'Invalid username or password.' },
-        { status: 401 }
+        { success: false, message: usernameCheck.error },
+        { status: 400 }
+      );
+    }
+
+    const password =
+      typeof body?.password === 'string' ? body.password : '';
+
+    const passwordCheck = validatePassword(password);
+
+    if (!passwordCheck.valid) {
+      return NextResponse.json(
+        { success: false, message: passwordCheck.error },
+        { status: 400 }
       );
     }
 
@@ -39,28 +52,22 @@ export async function POST(request: Request) {
       },
     });
 
-    const internalEmail = toInternalAuthEmail(usernameCheck.normalized);
+    const internalEmail = toInternalAuthEmail(
+      usernameCheck.normalized
+    );
 
-    let { data, error } = await supabase.auth.signInWithPassword({
-      email: internalEmail,
-      password,
-    });
-
-    if (error || !data.session || !data.user) {
-      const legacyEmail = toLegacyInternalAuthEmail(usernameCheck.normalized);
-      const legacyAttempt = await supabase.auth.signInWithPassword({
-        email: legacyEmail,
+    const { data, error } =
+      await supabase.auth.signInWithPassword({
+        email: internalEmail,
         password,
       });
-      if (!legacyAttempt.error && legacyAttempt.data.session && legacyAttempt.data.user) {
-        data = legacyAttempt.data;
-        error = null;
-      }
-    }
 
     if (error || !data.session || !data.user) {
       return NextResponse.json(
-        { success: false, message: 'Invalid username or password.' },
+        {
+          success: false,
+          message: 'Invalid username or password.',
+        },
         { status: 401 }
       );
     }
@@ -73,12 +80,18 @@ export async function POST(request: Request) {
       },
       user: {
         id: data.user.id,
+        name: data.user.user_metadata?.name || usernameCheck.normalized,
         username: usernameCheck.normalized,
       },
     });
-  } catch (err: any) {
+  } catch (error: any) {
+    console.error('[api/auth/login] Error:', error);
+
     return NextResponse.json(
-      { success: false, message: err?.message || 'Unexpected login error.' },
+      {
+        success: false,
+        message: 'Unexpected login error.',
+      },
       { status: 500 }
     );
   }
