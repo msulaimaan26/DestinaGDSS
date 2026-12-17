@@ -33,8 +33,8 @@ export default function RegisterPage() {
     setSubmitting(false);
 
     if (res.success) {
-      if (res.message && res.message.includes('check your email')) {
-        setSuccessNotice(res.message);
+      if (res.requiresEmailConfirmation) {
+        setSuccessNotice(res.message || 'Please check your email to confirm registration.');
       } else {
         router.push('/dashboard');
       }

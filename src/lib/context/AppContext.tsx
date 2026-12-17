@@ -36,7 +36,7 @@ interface AppContextType {
   isSupabaseConnected: boolean;
   setCurrentUser: (user: User | null) => void;
   login: (email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
-  register: (name: string, email: string, password?: string) => Promise<{ success: boolean; message?: string }>;
+  register: (name: string, email: string, password?: string) => Promise<{ success: boolean; message?: string; requiresEmailConfirmation?: boolean }>;
   logout: () => Promise<void>;
   updateProfile: (updates: { name: string; avatar?: string }) => Promise<{ success: boolean; message?: string }>;
   createTrip: (tripData: {
@@ -142,11 +142,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
         const profile = await fetchUserProfile(session.user.id);
-        if (profile) {
-          setCurrentUser(profile);
-          loadInitialData(profile.id);
+        const resolvedUser: User = profile || {
+          id: session.user.id,
+          name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'User',
+          email: session.user.email || '',
+          role: 'user',
+          avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
+        };
+        setCurrentUser(resolvedUser);
+        if (event === 'SIGNED_IN') {
+          loadInitialData(resolvedUser.id);
         }
       } else if (event === 'SIGNED_OUT') {
         setCurrentUser(null);
@@ -195,10 +202,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (data.user) {
         const profile = await fetchUserProfile(data.user.id);
-        if (profile) {
-          setCurrentUser(profile);
-          await loadInitialData(profile.id);
-        }
+        const resolvedUser: User = profile || {
+          id: data.user.id,
+          name: data.user.user_metadata?.name || data.user.email?.split('@')[0] || 'User',
+          email: data.user.email || email,
+          role: 'user',
+          avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
+        };
+        setCurrentUser(resolvedUser);
         return { success: true };
       }
 
@@ -218,17 +229,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     name: string,
     email: string,
     password?: string
-  ): Promise<{ success: boolean; message?: string }> => {
+  ): Promise<{ success: boolean; message?: string; requiresEmailConfirmation?: boolean }> => {
     if (isSupabaseConnected) {
       if (!password || password.length < 6) {
         return { success: false, message: 'Password must be at least 6 characters long.' };
       }
 
       const { data, error: authErr } = await supabase.auth.signUp({
-        email,
+        email: email.trim(),
         password,
         options: {
-          data: { name },
+          data: { name: name.trim() },
           emailRedirectTo: `${window.location.origin}/auth/login`,
         },
       });
@@ -238,19 +249,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (data.user) {
+        // Supabase returns identities: [] with HTTP 200 when email confirmation is enabled
+        // and an account with this email already exists (anti-enumeration response).
+        if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          return {
+            success: false,
+            message: 'An account with this email already exists. Please sign in instead.',
+          };
+        }
+
         if (data.session) {
           const profile = await fetchUserProfile(data.user.id);
-          if (profile) {
-            setCurrentUser(profile);
-            await loadInitialData(profile.id);
-          }
+          const resolvedUser: User = profile || {
+            id: data.user.id,
+            name: name.trim() || data.user.email?.split('@')[0] || 'User',
+            email: data.user.email || email.trim(),
+            role: 'user',
+            avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&q=80',
+          };
+          setCurrentUser(resolvedUser);
+          return {
+            success: true,
+            requiresEmailConfirmation: false,
+            message: 'Registration successful!',
+          };
         }
 
         return {
           success: true,
-          message: data.session
-            ? 'Registration successful!'
-            : 'Please check your email to confirm registration.',
+          requiresEmailConfirmation: true,
+          message: 'Please check your email to confirm registration.',
         };
       }
 

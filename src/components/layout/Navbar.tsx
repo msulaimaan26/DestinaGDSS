@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useApp } from '@/lib/context/AppContext';
 import { 
   Compass, 
@@ -20,6 +20,7 @@ import {
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const { currentUser, logout } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -134,9 +135,10 @@ export default function Navbar() {
                           <span>Profile Settings</span>
                         </Link>
                         <button
-                          onClick={() => {
-                            logout();
+                          onClick={async () => {
+                            await logout();
                             setUserDropdownOpen(false);
+                            router.push('/auth/login');
                           }}
                           className="w-full flex items-center space-x-2 px-2 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-md transition-colors font-medium"
                         >
@@ -210,9 +212,10 @@ export default function Navbar() {
                 {currentUser.name} ({currentUser.role})
               </Link>
               <button
-                onClick={() => {
-                  logout();
+                onClick={async () => {
+                  await logout();
                   setMobileMenuOpen(false);
+                  router.push('/auth/login');
                 }}
                 className="text-xs font-semibold text-red-600"
               >
