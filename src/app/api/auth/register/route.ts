@@ -6,6 +6,7 @@ export async function POST(request: Request) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
     if (
       !supabaseUrl ||
@@ -15,6 +16,16 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         { success: false, message: 'Authentication service is not configured.' },
+        { status: 500 }
+      );
+    }
+
+    if (!serviceRoleKey || serviceRoleKey.includes('your-service-role-key')) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Server authentication key (SUPABASE_SERVICE_ROLE_KEY) is not configured.',
+        },
         { status: 500 }
       );
     }
@@ -47,7 +58,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -55,58 +66,91 @@ export async function POST(request: Request) {
       },
     });
 
-    const internalEmail = toInternalAuthEmail(usernameCheck.normalized);
+    // Enforce unique username before creating auth user
+    const { data: existingProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('id')
+      .ilike('username', usernameCheck.normalized)
+      .maybeSingle();
 
-    const { data, error } = await supabase.auth.signUp({
-      email: internalEmail,
-      password,
-      options: {
-        data: {
-          name,
-          username: usernameCheck.normalized,
-        },
-      },
-    });
-
-    if (error) {
-      const msg = error.message.toLowerCase();
-      if (msg.includes('already registered') || msg.includes('already exists')) {
-        return NextResponse.json(
-          { success: false, message: 'This username is already taken. Please choose another.' },
-          { status: 409 }
-        );
-      }
-      return NextResponse.json(
-        { success: false, message: error.message },
-        { status: 400 }
-      );
-    }
-
-    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    if (existingProfile) {
       return NextResponse.json(
         { success: false, message: 'This username is already taken. Please choose another.' },
         { status: 409 }
       );
     }
 
-    if (!data.session || !data.user) {
+    const internalEmail = toInternalAuthEmail(usernameCheck.normalized);
+
+    // Create confirmed user directly via Admin API (bypasses public email rate limit & sends no emails)
+    const { data: createdData, error: createError } = await supabaseAdmin.auth.admin.createUser({
+      email: internalEmail,
+      password,
+      email_confirm: true,
+      user_metadata: {
+        name,
+        username: usernameCheck.normalized,
+      },
+    });
+
+    if (createError) {
+      const msg = createError.message.toLowerCase();
+      if (
+        msg.includes('already been registered') ||
+        msg.includes('already registered') ||
+        msg.includes('already exists') ||
+        msg.includes('duplicate')
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'This username is already taken. Please choose another.' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(
+        { success: false, message: createError.message },
+        { status: 400 }
+      );
+    }
+
+    if (!createdData?.user) {
+      return NextResponse.json(
+        { success: false, message: 'Account creation failed. Please try again.' },
+        { status: 500 }
+      );
+    }
+
+    // Establish an authenticated session for the newly created user
+    const supabaseAnon = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+
+    const { data: signInData, error: signInError } = await supabaseAnon.auth.signInWithPassword({
+      email: internalEmail,
+      password,
+    });
+
+    if (signInError || !signInData.session || !signInData.user) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Registration failed to establish a session. Please verify Supabase email confirmation is disabled.',
+          message: 'Account created, please sign in with your username and password.',
         },
-        { status: 400 }
+        { status: 201 }
       );
     }
 
     return NextResponse.json({
       success: true,
       session: {
-        access_token: data.session.access_token,
-        refresh_token: data.session.refresh_token,
+        access_token: signInData.session.access_token,
+        refresh_token: signInData.session.refresh_token,
       },
       user: {
-        id: data.user.id,
+        id: signInData.user.id,
         name,
         username: usernameCheck.normalized,
       },
