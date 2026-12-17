@@ -66,20 +66,6 @@ export async function POST(request: Request) {
       },
     });
 
-    // Enforce unique username before creating auth user
-    const { data: existingProfile } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .ilike('username', usernameCheck.normalized)
-      .maybeSingle();
-
-    if (existingProfile) {
-      return NextResponse.json(
-        { success: false, message: 'This username is already taken. Please choose another.' },
-        { status: 409 }
-      );
-    }
-
     const internalEmail = toInternalAuthEmail(usernameCheck.normalized);
 
     // Create confirmed user directly via Admin API (bypasses public email rate limit & sends no emails)
