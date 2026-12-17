@@ -73,26 +73,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Load initial destinations & users from Supabase or fallback
   const loadInitialData = useCallback(async (activeUserId?: string) => {
     setIsLoading(true);
     setError(null);
 
     try {
       if (isSupabaseConnected) {
-        // 1. Fetch live destinations
         const dbDests = await fetchDestinationsFromDb();
         if (dbDests && dbDests.length > 0) {
           setDestinations(dbDests);
         }
 
-        // 2. Fetch live users list (for admin/demo viewer)
         const dbUsers = await fetchAllUsers();
         if (dbUsers && dbUsers.length > 0) {
           setUsers(dbUsers);
         }
 
-        // 3. If an authenticated user ID is provided, fetch their real trips
         if (activeUserId) {
           const userTrips = await fetchTripsForUserFromDb(activeUserId);
           if (userTrips) {
@@ -100,7 +96,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } else {
-        // Fallback: LocalStorage / Mock initial data
         const savedUser = localStorage.getItem('gdss_user');
         const savedTrips = localStorage.getItem('gdss_trips');
         const savedDests = localStorage.getItem('gdss_destinations');
@@ -116,14 +111,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isSupabaseConnected]);
 
-  // Auth State Listener: connects to Supabase Auth session & ground truth profiles table
   useEffect(() => {
     if (!isSupabaseConnected) {
       loadInitialData();
       return;
     }
 
-    // Check existing active session on load
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session?.user) {
         const profile = await fetchUserProfile(session.user.id);
@@ -131,7 +124,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setCurrentUser(profile);
           await loadInitialData(profile.id);
         } else {
-          // If profile trigger is still syncing, create fallback object
           const fallbackUser: User = {
             id: session.user.id,
             name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'User',
@@ -147,7 +139,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    // Listen to real-time auth events (login, logout, token refresh)
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
@@ -168,22 +159,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isSupabaseConnected, loadInitialData]);
 
-  // Sync to LocalStorage as a safe offline/fallback cache
   useEffect(() => {
-    if (isSupabaseConnected) return; // Do not treat LocalStorage as source of truth when live DB is active
+    if (isSupabaseConnected) return;
+
     try {
       if (currentUser) localStorage.setItem('gdss_user', JSON.stringify(currentUser));
       else localStorage.removeItem('gdss_user');
+
       localStorage.setItem('gdss_trips', JSON.stringify(trips));
       localStorage.setItem('gdss_destinations', JSON.stringify(destinations));
     } catch (e) {
-      // Ignore in private storage / SSR
+      // Ignore storage errors
     }
   }, [currentUser, trips, destinations, isSupabaseConnected]);
 
-  // ==========================================
   // AUTHENTICATION METHODS
-  // ==========================================
 
   const login = async (
     email: string,
@@ -211,15 +201,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         return { success: true };
       }
+
       return { success: false, message: 'Unable to sign in.' };
     }
 
-    // Offline preview fallback (only when Supabase env vars are not configured)
     const existing = users.find(u => u.email.toLowerCase() === email.toLowerCase());
     if (existing) {
       setCurrentUser(existing);
       return { success: true };
     }
+
     return { success: false, message: 'Supabase is not configured. Add .env.local to authenticate real accounts.' };
   };
 
@@ -238,6 +229,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         password,
         options: {
           data: { name },
+          emailRedirectTo: `${window.location.origin}/auth/login`,
         },
       });
 
@@ -246,20 +238,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (data.user) {
-        const profile = await fetchUserProfile(data.user.id);
-        if (profile) {
-          setCurrentUser(profile);
-          await loadInitialData(profile.id);
+        if (data.session) {
+          const profile = await fetchUserProfile(data.user.id);
+          if (profile) {
+            setCurrentUser(profile);
+            await loadInitialData(profile.id);
+          }
         }
+
         return {
           success: true,
-          message: data.session ? 'Registration successful!' : 'Please check your email to confirm registration.',
+          message: data.session
+            ? 'Registration successful!'
+            : 'Please check your email to confirm registration.',
         };
       }
+
       return { success: false, message: 'Registration could not be completed.' };
     }
 
-    // Offline preview fallback (only when Supabase env vars are not configured)
     const newUser: User = {
       id: `user-${Date.now()}`,
       name,
@@ -267,6 +264,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       role: 'user',
       avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
     };
+
     setUsers(prev => [...prev, newUser]);
     setCurrentUser(newUser);
     return { success: true };
@@ -276,6 +274,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConnected) {
       await supabase.auth.signOut();
     }
+
     setCurrentUser(null);
     setTrips([]);
   };
@@ -294,6 +293,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           name: updates.name,
           avatarUrl: updates.avatar,
         });
+
         if (updated) {
           setCurrentUser(updated);
           setUsers(prev => prev.map(u => (u.id === updated.id ? updated : u)));
@@ -309,14 +309,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       name: updates.name,
       avatar: updates.avatar || currentUser.avatar,
     };
+
     setCurrentUser(localUpdated);
     setUsers(prev => prev.map(u => (u.id === localUpdated.id ? localUpdated : u)));
     return { success: true, message: 'Profile updated.' };
   };
 
-  // ==========================================
   // TRIP & GROUP METHODS
-  // ==========================================
 
   const createTrip = async (tripData: {
     title: string;
@@ -337,9 +336,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    // Fallback local creation
     const tripId = `trip-${Date.now()}`;
     const code = `TRIP-${Math.floor(1000 + Math.random() * 9000)}`;
+
     const leaderMember: TripMember = {
       id: currentUser.id,
       name: currentUser.name,
@@ -385,21 +384,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConnected) {
       const res = await joinTripByCodeInDb(code);
       if (res.success && res.tripId) {
-        // Refresh trips for current user from DB
         const userTrips = await fetchTripsForUserFromDb(currentUser.id);
         if (userTrips) setTrips(userTrips);
       }
       return res;
     }
 
-    // Fallback local join
     const cleanCode = code.trim().toUpperCase();
     const trip = trips.find(t => t.code === cleanCode);
+
     if (!trip) {
       return { success: false, message: `No active trip found matching code "${code}".` };
     }
 
     const alreadyMember = trip.members.some(m => m.id === currentUser.id);
+
     if (alreadyMember) {
       return { success: true, message: 'You are already a member of this trip.', tripId: trip.id };
     }
@@ -429,7 +428,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (isSupabaseConnected) {
       await savePreferencesInDb(tripId, currentUser.id, preference);
-      // Refresh event details
       const updated = await fetchFullEventDetails(tripId);
       if (updated) {
         setTrips(prev => prev.map(t => (t.id === tripId ? updated : t)));
@@ -437,7 +435,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Fallback local update
     setTrips(prev =>
       prev.map(trip => {
         if (trip.id !== tripId) return trip;
@@ -485,7 +482,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return res;
     }
 
-    // Fallback local vote
     let alreadyVoted = false;
 
     setTrips(prev =>
@@ -496,7 +492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           v => v.memberId === currentUser.id && v.destinationId === destinationId
         );
 
-        let updatedVotes = [...trip.votes];
+        const updatedVotes = [...trip.votes];
 
         if (existingVoteIndex >= 0) {
           updatedVotes[existingVoteIndex] = {
@@ -544,6 +540,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConnected) {
       await updateTripStatusInDb(tripId, newStatus);
     }
+
     setTrips(prev => prev.map(t => (t.id === tripId ? { ...t, status: newStatus } : t)));
   };
 
@@ -564,6 +561,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       averageRating: 4.5,
       ratingCount: 1,
     };
+
     setDestinations(prev => [newDest, ...prev]);
   };
 
@@ -586,6 +584,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConnected) {
       await deleteDestinationFromDb(id);
     }
+
     setDestinations(prev => prev.filter(d => d.id !== id));
   };
 
@@ -621,6 +620,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) {
       return { success: false, message: 'Please sign in to submit a destination rating.' };
     }
+
     if (isSupabaseConnected) {
       const res = await saveDestinationRatingInDb(destinationId, currentUser.id, rating, review);
       if (res.success) {
@@ -629,6 +629,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       return res;
     }
+
     return { success: true, message: 'Rating recorded in local preview.' };
   };
 
